@@ -8,10 +8,9 @@ output: html_document
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 
-library(dplyr)
+library(dplyr) # For data wrangling
 library(lme4)
-library(lme4)
-library(simr)
+library(simr) # For power analysis
 ```
 
 
@@ -20,9 +19,9 @@ library(simr)
 set.seed(123)
 
 n_participants <- 100
-n_addictions <- 10
+n_addictions <- 10 # We test the difference between 10 behavioral addiction dimensions (8 different scale with one of them being three-dimensional)
 
-# Level-2 predictors: HEXACO and PID-5 raw scores (Ashton et al., 2012)
+# Level-2 predictors (personality): HEXACO and PID-5 scores taken from Ashton et al., 2012
 personality <- data.frame(
   target_id = 1:n_participants,
   HEXACO1 = rnorm(n_participants, 3.20, .65),
@@ -40,7 +39,7 @@ personality <- data.frame(
 
 ```
 
-## Add addictions
+## Add addictions collumn (ranging from 1 to 10 for representing each addiction dimension)
 ```{r pressure, echo=FALSE}
 dat <- personality %>%
   slice(rep(1:n(), each = n_addictions)) %>%
@@ -48,7 +47,7 @@ dat <- personality %>%
 
 ```
 
-## Self rating
+## Add Self rating
 ```{r pressure, echo=FALSE}
 mean_self <- 2.58
 sd_self <- 0.69
@@ -83,24 +82,7 @@ dat <- dat %>%
 
 r_so <- 0.20
 interaction_effect <- 0.05
-resid_inflation <-1.5 #to add noise to data
 
-
-##wrong cause for numeric addiction
-# dat <- dat %>%
-#   rowwise() %>%
-#   mutate(
-#     other_rating = rnorm(
-#       1,
-#       mean = 2.28 +                        # baseline mean
-#              r_so * (self_rating - mean_self) +  # self-other correlation
-#              interaction_effect * (self_rating * (addiction_n)), # interaction
-#       sd = sqrt((1 - r_so^2) * sd_self^2) *resid_inflation
-#     )
-#   ) %>%
-#   ungroup()
-
-##new try
 # Define base interaction slopes per addiction
 interaction_effects <- runif(n_addictions, -0.05, 0.05)  # each addiction gets its own "true" interaction strength
 
@@ -128,44 +110,7 @@ dat <- dat %>%
 ```
 
 
-## Correlation Self-other rating
-```{r pressure, echo=FALSE}
-# 
-# mean_other <- 2.28
-# sd_other <- 0.88
-# 
-# dat <- dat %>%
-#   group_by(target_id) %>%
-#   mutate(
-#     other_rating = rnorm(n_addictions, mean = mean_other, sd = sd_other)
-#   ) %>%
-#   ungroup()
-# 
-# 
-# 
-# r_so <- 0.38  # self-other correlation (Horwood et al., 2020)
-# 
-# dat <- dat %>%
-#   rowwise() %>%
-#   mutate(
-#     other_rating = rnorm(1,
-#                          mean = 2.58 + r_so*(self_rating - mean_self),
-#                          sd = sqrt((1 - r_so^2) * sd_self^2))
-#   ) %>%
-#   ungroup()
-# 
-# interaction_effect <- 0.2  # example weight
-# dat <- dat %>%
-#   rowwise() %>%
-#   mutate(
-#     other_rating = rnorm(1,
-#                          mean = 2.58 +
-#                                 r_so*(self_rating - mean_self) +
-#                                 interaction_effect * (self_rating * addiction),
-#                          sd = sqrt((1 - r_so^2) * sd_self^2))
-#   ) %>%
-#   ungroup()
-```
+
 
 
 ## Random intercept and slope
@@ -186,7 +131,7 @@ dat <- dat %>%
 ### personality effect
 ```{r pressure, echo=FALSE}
 # Relationship strength between addiction and personality
-r_values <- c(0.15, 0.20, 0.30)
+r_values <- c(0.15, 0.20, 0.30) ## there are three different data sets in data now for each relationship but I continue with .20)
 datasets <- list()
 
 for (r_p in r_values) {
@@ -203,7 +148,7 @@ for (r_p in r_values) {
         r_p * PID5_2 +
         r_p * PID5_3 +
         r_p * PID5_4 +
-        r_p * PID5_5  # simplified example; can add more HEXACO/PID5
+        r_p * PID5_5  
     )
   datasets[[paste0("r_", r_p)]] <- dat_temp
 }
@@ -214,6 +159,10 @@ Use other_rating (not other_rating_adj) for testing interaction power.
 
 For personality effects, use other_rating_adj.
 ```{r pressure, echo=FALSE}
+###Different models with different complexity
+
+### Including personality (controlling for personality). Those models were too complex so we can unfortunately not control for personality while maintaining adequate power
+
 model1 <- lmer(
   other_rating ~ self_rating * addiction +
     HEXACO1 + HEXACO2 + HEXACO3 + HEXACO4 + HEXACO5 + HEXACO6 +
@@ -233,6 +182,14 @@ model2 <- lmer(
 )
 
 
+model4 <- lmer(
+  other_rating ~ self_rating * addiction +
+    HEXACO1 + HEXACO2 + HEXACO3 + HEXACO4 + HEXACO5 + HEXACO6 +
+    (1 | target_id),
+  data = datasets$r_0.2,  # example: dataset with r=0.20
+   REML = TRUE
+)
+##Favorite model
 model3 <- lmer(
   other_rating ~ self_rating * addiction_n +
     (1 | target_id),
@@ -243,14 +200,7 @@ summary(model3)
 
 
 
-model4 <- lmer(
-  other_rating ~ self_rating * addiction +
-    HEXACO1 + HEXACO2 + HEXACO3 + HEXACO4 + HEXACO5 + HEXACO6 +
-    (1 | target_id),
-  data = datasets$r_0.2,  # example: dataset with r=0.20
-   REML = TRUE
-)
-
+##self_rating adds unnecessary complexity
 model5 <- lmer(
   other_rating ~ self_rating * addiction_n +
     (1 +self_rating| target_id),
@@ -265,7 +215,7 @@ summary(model5)
 
 ```{r pressure, echo=FALSE}
 
-# extend to 300 participants (instead of original 100)
+# extend to 600 participants (instead of original 100)
 model3_ext <- extend(model3, along="target_id", n=600)
 model2_ext <- extend(model2, along="target_id", n=600)
 model4_ext <- extend(model4, along="target_id", n=600)
@@ -281,17 +231,21 @@ model5_ext <- extend(model5, along="target_id", n=600)
 library(simr)
 
 # Define the effect you want to test
+
+##interaction for model 3 (favorite model)
 ps <- powerSim(model3_ext, fixed("self_rating:addiction_n"), nsim=200)
 print(ps)
 
 
-
+#interaction for model 2
 ps2 <- powerSim(model2_ext, fixed("self_rating:addiction_n"), nsim=200)
 print(ps2)
 
+#interaction model 4
 ps4 <- powerSim(model4_ext, fixed("self_rating:addiction_n"), nsim=200)
 print(ps4)
 
+#interaction model 5
 ps5 <- powerSim(model5_ext, fixed("self_rating:addiction_n"), nsim=200)
 print(ps5)
 
@@ -303,7 +257,7 @@ print(ps5)
 ```{r pressure, echo=FALSE}
 
 
-#simple model
+#power curve for interaction ( self-rating and addiction) favorite model 3
 pc <- powerCurve(model3_ext, 
                  fixed("self_rating:addiction_n"), 
                  along="target_id", 
@@ -311,12 +265,14 @@ pc <- powerCurve(model3_ext,
 print(pc)
 plot(pc)
 
+
+#power curve for model 3 (favorite) for main effec of self_rating
 pc <- powerCurve(model3_ext, fixed("self_rating"), along="target_id", nsim=200)
+plot(pc)
 plot(pc)
 
 
-
-
+#power curve interaction model2
 pc <- powerCurve(model2_ext, 
                  fixed("self_rating:addiction_n"), 
                  along="target_id", 
@@ -324,7 +280,7 @@ pc <- powerCurve(model2_ext,
 print(pc)
 plot(pc)
 
-
+#power curve interaction model 4
 pc <- powerCurve(model4_ext, 
                  fixed("self_rating:addiction_n"), 
                  along="target_id", 
@@ -335,11 +291,11 @@ plot(pc)
 
 
 
-
+# power curve interaction model 5
 pc <- powerCurve(model5_ext, 
                  fixed("self_rating:addiction_n"), 
                  along="target_id", 
                  nsim=200)
 print(pc)
-
+plot(pc)
 ```
